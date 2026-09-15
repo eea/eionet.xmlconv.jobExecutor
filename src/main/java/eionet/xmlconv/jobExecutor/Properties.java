@@ -68,6 +68,7 @@ public class Properties {
     public static int fmeRetryHours;
     /** FME url for polling job status by job id. */
     public static String fmePollingUrl;
+    public static String fmeSubmitJobUrl;
     public static String fmeResultFolderUrl;
     public static String fmeResultFolder;
     public static String fmeDeleteFolderUrl;
@@ -288,6 +289,11 @@ public class Properties {
     @Value( "${fme_polling_url}" )
     public void setFmePollingUrl(String fmePollingUrl) {
         this.fmePollingUrl = fmePollingUrl;
+    }
+
+    @Value( "${fme_submit_job_url}" )
+    public void setFmeSubmitJobUrl(String fmeSubmitJobUrl) {
+        this.fmeSubmitJobUrl = fmeSubmitJobUrl;
     }
 
     @Value( "${ods.folder}" )

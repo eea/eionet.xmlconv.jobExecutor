@@ -224,7 +224,7 @@ public class FMEQueryEngineServiceImpl extends ScriptEngineServiceImpl {
         try {
 
             FmeServerCommunicator fmeServerCommunicator = this.getFmeServerCommunicator();
-            fmeJobId = fmeServerCommunicator.submitJob(script, new SynchronousSubmitJobRequest(script.getOrigFileUrl(), folderName));
+            fmeJobId = fmeServerCommunicator.submitJob(script, new SynchronousSubmitJobRequest(script.getOrigFileUrl(), folderName, script.getScriptSource()));
             sendFMEJobIdToConverters(fmeJobId, response);
             if (!Utils.isNullStr(fmeJobId)) {
                 script.setFmeJobId(fmeJobId);
