@@ -233,8 +233,8 @@ public class FmeServerCommunicatorImpl implements FmeServerCommunicator {
                     jobId,
                     fmeResultFolderUrlProperty,
                     Arrays.toString(headers),
-                    folderName,
-                    fmeResultFolderUrlProperty + "/" + folderName);
+                    fmeResultFolderProperty,
+                    folderName);
 
 
             response = this.clientWrapper.getClient().execute(postMethod);
