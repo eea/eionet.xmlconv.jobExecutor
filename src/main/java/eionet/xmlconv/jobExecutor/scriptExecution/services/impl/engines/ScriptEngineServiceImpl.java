@@ -49,7 +49,7 @@ public abstract class ScriptEngineServiceImpl implements ScriptEngineService {
             if (!Utils.isNullStr(script.getScriptFileName())) {
                 message += script.getScriptFileName() + " file ";
             }
-            message += " was executed unsuccessfully. Exception message is: " + e.getMessage();
+            message += "was executed unsuccessfully. Exception message is: " + e.getMessage();
             LOGGER.error(message);
             throw new ScriptExecutionException(e.getMessage(), e);
         }

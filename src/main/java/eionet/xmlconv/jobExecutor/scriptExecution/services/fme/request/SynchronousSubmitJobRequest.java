@@ -27,7 +27,7 @@ public class SynchronousSubmitJobRequest extends SubmitJobRequest {
         String repository = paths[paths.length - 2];
         String workspace = paths[paths.length - 1];
 
-        // sanitize workspace e.g. for situations like WFD2022_GML_ImportAndChecks_Multiple.fmw?file=PAP
+        // sanitize workspace e.g. for fme url like WFD2022_GML_ImportAndChecks_Multiple.fmw?file=PAP
         String sanitizedWorkspace = workspace.contains("?")
                 ? workspace.substring(0, workspace.indexOf("?"))
                 : workspace;
