@@ -76,37 +76,38 @@ public class FmeQueryAsynchronousHandlerImpl implements FmeQueryAsynchronousHand
         }
     }
 
-    protected synchronized boolean checkResultIfReady(FmeJobsAsync jobAsyncEntry, Script script, FmeServerCommunicator fmeServerCommunicator) throws RetryCountForGettingJobResultReachedException, FMEBadRequestException, FmeCommunicationException, GenericFMEexception, FmeAuthorizationException, InterruptedException, DatabaseException {
+    protected synchronized boolean checkResultIfReady(FmeJobsAsync jobAsyncEntry, Script script, FmeServerCommunicator fmeServerCommunicator) throws RetryCountForGettingJobResultReachedException, FMEBadRequestException, FmeCommunicationException, GenericFMEexception, FmeAuthorizationException, DatabaseException {
         int count = jobAsyncEntry.getCount();
         String convertersJobId = script.getJobId();
         if (jobAsyncEntry.getTimestamp() != null) {
-            //will wait 'fmeTimeOutProperty' before trying to retry the FME call
+            // will wait 'fmeTimeOutProperty' before trying to retry the FME call
             Duration duration = Duration.between(jobAsyncEntry.getTimestamp(), Instant.now());
             if (duration.toMillis() < fmeTimeOutProperty) {
                 return false;
             }
         }
         while (count < jobAsyncEntry.getRetries()) {
-            String logMessage = "Retry " + count + " for polling for status of FME job " + jobAsyncEntry.getFmeJobId();
+            String logMessage = "Retry " + count + " for polling for status of FME job: " + jobAsyncEntry.getFmeJobId();
             if (!Utils.isNullStr(convertersJobId)) {
-                logMessage += " Converters job id is " + convertersJobId;
+                logMessage += " .Converters job id is: " + convertersJobId;
             }
             LOGGER.info(logMessage);
             FmeJobStatus jobStatus = fmeServerCommunicator.getJobStatus(jobAsyncEntry.getFmeJobId().toString(), script);
             switch (jobStatus) {
-                case SUBMITTED:
-                case PULLED:
-                case QUEUED: {
+                case QUEUED:
+                case RUNNING: {
                     if (count + 1 == jobAsyncEntry.getRetries()) {
-                        String message = "Failed for last Retry  number: " + count + ". Received status " + jobStatus.toString();
+                        String message = "Failed for last Retry number: " + count + ". Received status: " + jobStatus;
                         if (!Utils.isNullStr(convertersJobId)) {
-                            message += " Converters job id is " + convertersJobId;
+                            message += " .Converters job id is: " + convertersJobId;
                         }
                         throw new RetryCountForGettingJobResultReachedException(message);
                     } else {
-                        String message = "Fme Request Process is still in progress for  -- Source file: " + script.getOrigFileUrl() + " -- FME workspace: " + script.getScriptSource() + " -- Response: " + jobStatus.toString() + "-- #Retry: " + count;
+                        String message = "Fme Request Process is still in progress for -- Source file: " +
+                                script.getOrigFileUrl() + " -- FME workspace: " + script.getScriptSource() + " -- Response: " +
+                                jobStatus + " -- #Retry: " + count;
                         if (!Utils.isNullStr(convertersJobId)) {
-                            message += " Converters job id is " + convertersJobId;
+                            message += " Converters job id is: " + convertersJobId;
                         }
                         LOGGER.error(message);
                         jobAsyncEntry.setTimestamp(Instant.now());
@@ -115,27 +116,29 @@ public class FmeQueryAsynchronousHandlerImpl implements FmeQueryAsynchronousHand
                     fmeJobsAsyncService.save(jobAsyncEntry);
                     return false;
                 }
-                case ABORTED:
-                case FME_FAILURE: {
-                    throw new GenericFMEexception("Received result status FME_FAILURE for job Id #" + script.getFmeJobId());
+                case CANCELLED:
+                case FAILURE: {
+                    throw new GenericFMEexception("Received result status: " + jobStatus + " ,for job Id #" + script.getFmeJobId());
                 }
-
                 case SUCCESS:
                     return true;
+                default:
+                    throw new IllegalStateException("Unexpected value: " + jobStatus);
             }
         }
-        throw new RetryCountForGettingJobResultReachedException("Retry count reached with no result");
+        throw new RetryCountForGettingJobResultReachedException("Retry count reached with no result.");
     }
 
     @Override
     public void sendResponseToConverters(String jobId, WorkerJobInfoRabbitMQResponseMessage response) {
-        LOGGER.info(String.format("Execution of job %s was completed", jobId));
+        LOGGER.info("Execution of job {} was completed", jobId);
         // The thread is forced to wait for 'timeoutMilisecs' before sending the message to converters in order for the result of the job to be written properly. Refs #140608
-        LOGGER.info("Job with id " + jobId + " is waiting for " + Properties.responseTimeoutMs.toString() + " ms");
+        LOGGER.info("Job with id {} is waiting for {} ms.", jobId, Properties.responseTimeoutMs);
         try {
             Thread.sleep(Properties.responseTimeoutMs);
         } catch (InterruptedException e) {
-            LOGGER.error("Job with id " + jobId + " failed to wait for " + Properties.responseTimeoutMs.toString() + " ms");
+            LOGGER.error("Job with id {} failed to wait for {} ms.",  jobId, Properties.responseTimeoutMs);
+            Thread.currentThread().interrupt();
         }
         rabbitMQSender.sendMessage(response);
     }

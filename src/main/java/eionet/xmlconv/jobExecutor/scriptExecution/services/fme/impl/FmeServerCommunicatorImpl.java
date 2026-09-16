@@ -153,7 +153,7 @@ public class FmeServerCommunicatorImpl implements FmeServerCommunicator {
     }
 
     @Override
-    public FmeJobStatus getJobStatus(String jobId, Script script) throws FmeAuthorizationException, FmeCommunicationException ,GenericFMEexception ,FMEBadRequestException{
+    public FmeJobStatus getJobStatus(String jobId, Script script) throws FmeAuthorizationException, FmeCommunicationException, GenericFMEexception, FMEBadRequestException {
         HttpGet getMethod = null;
         CloseableHttpResponse response = null;
 
@@ -174,7 +174,7 @@ public class FmeServerCommunicatorImpl implements FmeServerCommunicator {
                     Arrays.toString(headers));
 
             response = this.clientWrapper.getClient().execute(getMethod);
-            LOGGER.info("For jobId {} response of polling for status is {}", script.getJobId(), response);
+            LOGGER.info("For jobId {}, response of polling for status is {}", script.getJobId(), response);
 
             int statusCode = response.getStatusLine().getStatusCode();
             if (statusCode == HttpStatus.SC_UNAUTHORIZED) {
@@ -185,7 +185,7 @@ public class FmeServerCommunicatorImpl implements FmeServerCommunicator {
             } else if (statusCode == HttpStatus.SC_OK) {
                 JSONObject jsonResponse = ApacheHttpClientUtils.getJsonFromResponseEntity(response.getEntity());
                 if (jsonResponse.get(JSON_STATUS_PARAM) != null) {
-                    return FmeJobStatus.valueOf(jsonResponse.get(JSON_STATUS_PARAM).toString());
+                    return FmeJobStatus.fromString(jsonResponse.get(JSON_STATUS_PARAM).toString());
                 } else {
                     String message = "Received wrong response status " + jsonResponse.get("status");
                     throw new FmeCommunicationException(message);
