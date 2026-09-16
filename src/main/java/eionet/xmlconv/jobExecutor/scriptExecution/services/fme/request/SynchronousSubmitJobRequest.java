@@ -1,7 +1,5 @@
 package eionet.xmlconv.jobExecutor.scriptExecution.services.fme.request;
 
-
-import eionet.xmlconv.jobExecutor.Properties;
 import org.json.JSONObject;
 
 public class SynchronousSubmitJobRequest extends SubmitJobRequest {
@@ -9,8 +7,6 @@ public class SynchronousSubmitJobRequest extends SubmitJobRequest {
     private String xmlSourceFile;
     private String folderName;
     private String scriptSource;
-
-    private String fmeResultFolderProperty = Properties.fmeResultFolder;
 
     public SynchronousSubmitJobRequest(String xmlSourceFile, String folderName, String scriptSource) {
         super(xmlSourceFile);
@@ -36,14 +32,10 @@ public class SynchronousSubmitJobRequest extends SubmitJobRequest {
         result.put("workspace", sanitizedWorkspace);
 
         JSONObject publishedParameters = new JSONObject();
-        publishedParameters.put(FOLDER_VALUE, this.fmeResultFolderProperty + "/" +folderName);
+        publishedParameters.put(FOLDER_VALUE, "testdir3/" + folderName);
         publishedParameters.put(ENVELOPE_VALUE_PARAM, xmlSourceFile);
         result.put("publishedParameters", publishedParameters);
         return  result.toString();
-
-
-
-
     }
 
 }
