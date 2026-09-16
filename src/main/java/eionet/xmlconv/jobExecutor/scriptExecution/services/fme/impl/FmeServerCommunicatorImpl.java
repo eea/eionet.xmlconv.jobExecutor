@@ -229,10 +229,11 @@ public class FmeServerCommunicatorImpl implements FmeServerCommunicator {
             postMethod.setEntity(new StringEntity(json.toString(), StandardCharsets.UTF_8));
 
             LOGGER.info("For jobId {}, a POST request will be made to FME to asynchronously retrieve the zip with the results. Url: {}. " +
-                            "Headers are: {}. Parameters are [folderNames={}], [zipFileName=htmlfiles.zip].",
+                            "Headers are: {}. Parameters are [path={}], [items={}], [zipFileName=htmlfiles.zip].",
                     jobId,
-                    fmeResultFolderUrlProperty + fmeResultFolderProperty + "/" + folderName,
+                    fmeResultFolderUrlProperty,
                     Arrays.toString(headers),
+                    folderName,
                     fmeResultFolderUrlProperty + "/" + folderName);
 
 

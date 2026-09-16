@@ -39,11 +39,11 @@ public class FmeExceptionHandlerServiceImpl implements FmeExceptionHandlerServic
 
     @Override
     public void execute(Script script, String fmeJobId, String exceptionMessage) throws DatabaseException, IOException {
-        if(!Utils.isNullStr(fmeJobId)){
+        if (!Utils.isNullStr(fmeJobId)) {
             script.setFmeJobId(fmeJobId);
         }
 
-        String message = "Generic Exception handling ";
+        String message = "Generic Exception handling";
         if (!Utils.isNullStr(script.getJobId())){
             message += " for job id " + script.getJobId();
         }
