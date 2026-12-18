@@ -5,10 +5,12 @@ import eionet.xmlconv.jobExecutor.Properties;
 import eionet.xmlconv.jobExecutor.SpringApplicationContext;
 import eionet.xmlconv.jobExecutor.exceptions.FollowRedirectException;
 import eionet.xmlconv.jobExecutor.exceptions.ScriptExecutionException;
+import eionet.xmlconv.jobExecutor.exceptions.UnsafeUrlException;
 import eionet.xmlconv.jobExecutor.factories.HttpCacheClientFactory;
 import eionet.xmlconv.jobExecutor.models.CustomURI;
 import eionet.xmlconv.jobExecutor.scriptExecution.services.DataRetrieverService;
 import eionet.xmlconv.jobExecutor.scriptExecution.services.HttpFileManagerService;
+import eionet.xmlconv.jobExecutor.utils.SafeUrlGuard;
 import eionet.xmlconv.jobExecutor.utils.Utils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.http.Header;
@@ -16,6 +18,7 @@ import org.apache.http.HttpEntity;
 import org.apache.http.HttpHeaders;
 import org.apache.http.client.cache.CacheResponseStatus;
 import org.apache.http.client.cache.HttpCacheContext;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpHead;
@@ -38,6 +41,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.Hashtable;
@@ -46,6 +50,9 @@ import java.util.Hashtable;
 @DependsOn({"cacheManager"})
 public class HttpFileManagerServiceImpl implements HttpFileManagerService , EnvironmentAware {
     private static final Logger LOGGER = LoggerFactory.getLogger(HttpFileManagerService.class);
+    /** Redirects followed by hand before giving up (VG-015: each one is checked, the HTTP clients must not follow any). */
+    private static final int MAX_REDIRECTS = 5;
+    private static final int DEFAULT_TIMEOUT_MS = 30000;
     private CloseableHttpClient client;
     private CloseableHttpResponse response;
 
@@ -108,22 +115,35 @@ public class HttpFileManagerServiceImpl implements HttpFileManagerService , Envi
 
     @Override
     public CloseableHttpResponse getHeaderResponse(String ticket, String url, boolean isTrustedMode) throws IOException, ScriptExecutionException {
-        HttpHead httpHead = new HttpHead(url);
+        CloseableHttpClient headClient = HttpClientBuilder.create().disableContentCompression().disableRedirectHandling().build();
+        String current = url;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            SafeUrlGuard.check(current);
+            HttpHead httpHead = new HttpHead(current);
+            httpHead.setConfig(noRedirectsConfig());
 
-        if (  ! Utils.isNullStr(ticket) && isTrustedMode ) {
-            httpHead.addHeader(HttpHeaders.AUTHORIZATION, " Basic " + ticket);
+            if (  ! Utils.isNullStr(ticket) && isTrustedMode && isSameServer(url, current)) {
+                httpHead.addHeader(HttpHeaders.AUTHORIZATION, " Basic " + ticket);
+            }
+
+            httpHead.addHeader(HttpHeaders.ACCEPT, "*/*");
+            CloseableHttpResponse response = headClient.execute(httpHead);
+
+            int statusCode = response.getStatusLine().getStatusCode();
+            if (isRedirect(statusCode)) {
+                Header location = response.getFirstHeader("Location");
+                response.close();
+                current = safeRedirectTarget(current, location == null ? null : location.getValue());
+                continue;
+            }
+            if ( statusCode == 200)
+                return response;
+            else {
+                response.close();
+                throw new ScriptExecutionException("Remote file status code not ok: " + statusCode);
+            }
         }
-
-        httpHead.addHeader(HttpHeaders.ACCEPT, "*/*");
-        CloseableHttpResponse response = HttpClientBuilder.create().disableContentCompression().build().execute(httpHead);
-
-        int statusCode = response.getStatusLine().getStatusCode();
-
-        if ( statusCode == 200)
-            return response;
-        else
-            throw new ScriptExecutionException("Remote file status code not ok: " + statusCode);
-
+        throw new UnsafeUrlException("Too many redirects.");
     }
 
     @Override
@@ -178,27 +198,35 @@ public class HttpFileManagerServiceImpl implements HttpFileManagerService , Envi
     @Override
     public InputStream getInputStream(String srcUrl, String ticket, boolean isTrustedMode) throws IOException, URISyntaxException {
         CustomURI customURL = new CustomURI(srcUrl);
-        URL url = customURL.getRawURL();
-        try {
-            url = this.followUrlRedirectIfNeeded(url);
-        } catch (FollowRedirectException e) {
-            LOGGER.error( e.getMessage(), e.getCause() );
-            throw new IOException("Failed to Redirect URL");
-        }
-        HttpURLConnection uc = (HttpURLConnection)url.openConnection();
+        String first = customURL.getRawURL().toString();
         if (ticket == null && isTrustedMode) {
             ticket = getHostAuthentication(customURL.getHost());
         }
-        uc.addRequestProperty("Accept", "*/*");
+        String current = first;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            SafeUrlGuard.check(current);
+            HttpURLConnection uc = (HttpURLConnection) new URL(current).openConnection();
+            uc.setInstanceFollowRedirects(false);
+            uc.setConnectTimeout(timeoutMs("http.connect.timeout"));
+            uc.setReadTimeout(timeoutMs("http.socket.timeout"));
+            uc.addRequestProperty("Accept", "*/*");
 
-        if (ticket != null) {
-            // String auth = Utils.getEncodedAuthentication(user,pwd);
-            uc.addRequestProperty("Authorization", " Basic " + ticket);
+            if (ticket != null && isSameServer(first, current)) {
+                // String auth = Utils.getEncodedAuthentication(user,pwd);
+                uc.addRequestProperty("Authorization", " Basic " + ticket);
+            }
+
+            int statusCode = uc.getResponseCode();
+            if (isRedirect(statusCode)) {
+                String location = uc.getHeaderField("Location");
+                uc.disconnect();
+                current = safeRedirectTarget(current, location);
+                continue;
+            }
+            LOGGER.info("Opened stream to file: " + current);
+            return uc.getInputStream();
         }
-        LOGGER.info("Opened stream to file: " + url.toString());
-        InputStream stream = uc.getInputStream();
-
-        return stream;
+        throw new UnsafeUrlException("Too many redirects.");
     }
 
     /**
@@ -251,33 +279,49 @@ public class HttpFileManagerServiceImpl implements HttpFileManagerService , Envi
             LOGGER.error("File proxy URL detected: " + url);
             throw new URISyntaxException(url, "File proxy URL detected, aborting download");
         }
-        LOGGER.info("Start to download file: " + url);
-        HttpCacheContext context = HttpCacheContext.create();
-        HttpGet httpget = new HttpGet(url);
-        if (ticket != null) {
-            httpget.addHeader(HttpHeaders.AUTHORIZATION, " Basic " + ticket);
-        }
-        httpget.addHeader(HttpHeaders.ACCEPT, "*/*");
-        httpget.addHeader(HttpHeaders.ACCEPT_ENCODING, "gzip");
-        response = client.execute(httpget, context);
+        String current = url;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            SafeUrlGuard.check(current);
+            LOGGER.info("Start to download file: " + current);
+            HttpCacheContext context = HttpCacheContext.create();
+            HttpGet httpget = new HttpGet(current);
+            httpget.setConfig(noRedirectsConfig());
+            if (ticket != null && isSameServer(url, current)) {
+                httpget.addHeader(HttpHeaders.AUTHORIZATION, " Basic " + ticket);
+            }
+            httpget.addHeader(HttpHeaders.ACCEPT, "*/*");
+            httpget.addHeader(HttpHeaders.ACCEPT_ENCODING, "gzip");
+            response = client.execute(httpget, context);
 
-        CacheResponseStatus responseStatus = context.getCacheResponseStatus();
-        switch (responseStatus) {
-            case VALIDATED:
-                LOGGER.info("The response was generated from the cache after validating the entry with the origin server.");
-                break;
-            case CACHE_MISS:
-                LOGGER.info("Entry not found in cache.");
-                break;
-            default:
-                LOGGER.info("Response from cache: " + responseStatus);
+            CacheResponseStatus responseStatus = context.getCacheResponseStatus();
+            if (responseStatus == null) {
+                LOGGER.info("The response did not come through a cache.");
+            } else {
+                switch (responseStatus) {
+                    case VALIDATED:
+                        LOGGER.info("The response was generated from the cache after validating the entry with the origin server.");
+                        break;
+                    case CACHE_MISS:
+                        LOGGER.info("Entry not found in cache.");
+                        break;
+                    default:
+                        LOGGER.info("Response from cache: " + responseStatus);
+                }
+            }
+            int statusCode = response.getStatusLine().getStatusCode();
+            if (isRedirect(statusCode)) {
+                Header location = response.getFirstHeader("Location");
+                response.close();
+                current = safeRedirectTarget(current, location == null ? null : location.getValue());
+                continue;
+            }
+            if (statusCode == HttpServletResponse.SC_OK) {
+                return response.getEntity();
+            } else {
+                throw new IOException("The file could not be retrieved");
+            }
         }
-        int statusCode = response.getStatusLine().getStatusCode();
-        if (statusCode == HttpServletResponse.SC_OK) {
-            return response.getEntity();
-        } else {
-            throw new IOException("The file could not be retrieved");
-        }
+        throw new UnsafeUrlException("Too many redirects.");
     }
 
     @Override
@@ -309,22 +353,77 @@ public class HttpFileManagerServiceImpl implements HttpFileManagerService , Envi
     public URL followUrlRedirectIfNeeded(URL url) throws FollowRedirectException {
 
         LOGGER.info("Checking URL:"+ url.toString()+" for redirects.");
-        HttpGet request = new HttpGet(url.toString());
         try {
+            SafeUrlGuard.check(url.toString());
             HttpURLConnection con = (HttpURLConnection)(url.openConnection());
             con.setInstanceFollowRedirects(false);
+            con.setConnectTimeout(timeoutMs("http.connect.timeout"));
+            con.setReadTimeout(timeoutMs("http.socket.timeout"));
             con.connect();
             int responseCode = con.getResponseCode();
             LOGGER.info("URL Redirection Mechanism Response Code :"+ responseCode);
-            if(responseCode==301 || responseCode == 302){
+            if (isRedirect(responseCode)) {
                 String location = con.getHeaderField( "Location" );
                 LOGGER.info("Redirect Location is:"+location);
-                return new URL(con.getHeaderField("Location"));
+                con.disconnect();
+                return new URL(safeRedirectTarget(url.toString(), location));
             }
         } catch (IOException e) {
-            throw new FollowRedirectException("Error trying to invoke Server with Url:"+url.toString(),e.getCause());
+            // an UnsafeUrlException (a refused URL or redirect target) stays reachable as the cause
+            throw new FollowRedirectException("Error trying to invoke Server with Url:"+url.toString(), e);
         }
         return url;
+    }
+
+    private static boolean isRedirect(int statusCode) {
+        return statusCode == 301 || statusCode == 302 || statusCode == 303 || statusCode == 307 || statusCode == 308;
+    }
+
+    /**
+     * Turns the Location header of a redirect into an absolute URL (it may be relative to the URL that sent it) and refuses it
+     * if it is not safe to fetch.
+     */
+    private static String safeRedirectTarget(String from, String location) throws UnsafeUrlException {
+        if (Utils.isNullStr(location)) {
+            throw new UnsafeUrlException("The server sent a redirect without a target.");
+        }
+        String target;
+        try {
+            target = new URL(new URL(from), location.trim()).toString();
+        } catch (MalformedURLException e) {
+            throw new UnsafeUrlException("The server sent a redirect to an invalid URL.");
+        }
+        SafeUrlGuard.check(target);
+        return target;
+    }
+
+    /** True when both URLs have the same scheme, host and port: the login ticket must not be sent anywhere else. */
+    private static boolean isSameServer(String first, String other) {
+        try {
+            URL a = new URL(first);
+            URL b = new URL(other);
+            return a.getProtocol().equalsIgnoreCase(b.getProtocol()) && a.getHost().equalsIgnoreCase(b.getHost())
+                    && (a.getPort() != -1 ? a.getPort() : a.getDefaultPort()) == (b.getPort() != -1 ? b.getPort() : b.getDefaultPort());
+        } catch (MalformedURLException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Request settings that stop the HTTP client from following redirects, so that every redirect target can be checked first.
+     * Set on each request, so the safety does not depend on how the client was built. Timeouts are the configured ones.
+     */
+    private RequestConfig noRedirectsConfig() {
+        return RequestConfig.custom()
+                .setRedirectsEnabled(false)
+                .setSocketTimeout(timeoutMs("http.socket.timeout"))
+                .setConnectTimeout(timeoutMs("http.connect.timeout"))
+                .build();
+    }
+
+    private int timeoutMs(String property) {
+        Integer configured = environment == null ? null : environment.getProperty(property, Integer.class);
+        return configured != null ? configured : DEFAULT_TIMEOUT_MS;
     }
 
     @Override
