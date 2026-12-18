@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17-jre-jammy
+FROM eclipse-temurin:17.0.21.1_2-jre-jammy
 VOLUME /tmp
 COPY /target/app.jar /app.jar
 EXPOSE 8080
