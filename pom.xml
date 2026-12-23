@@ -28,6 +28,16 @@
 				<enabled>false</enabled>
 			</snapshots>
 		</repository>
+		<!-- basex-api's POM declares this repo over http (blocked since Maven 3.8.1); same id overrides it with https.
+		     Hosts net.xqj:basex-xqj, org.xmldb:xmldb-api and com.ettrema:milton-api. -->
+		<repository>
+			<id>basex</id>
+			<name>BaseX Maven Repository</name>
+			<url>https://files.basex.org/maven</url>
+			<snapshots>
+				<enabled>false</enabled>
+			</snapshots>
+		</repository>
 	</repositories>
 
 	<dependencies>
