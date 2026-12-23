@@ -78,6 +78,8 @@ public class Properties {
     /** conversion.xml file location, listing all available generated conversions. */
     public static String convFile;
     public static String convertersUrl;
+    /** Hosts that source-file downloads may reach even if they resolve to an internal address (VG-015). Empty = check off. */
+    public static String internalHostsWhitelist;
 
     public static String ddReleaseInfoUrl;
     public static String convertersSchemaRetrievalUrl;
@@ -304,6 +306,11 @@ public class Properties {
     @Value( "${env.converters.url}" )
     public void setConvertersUrl(String convertersUrl) {
         this.convertersUrl = convertersUrl;
+    }
+
+    @Value( "${env.internal.hosts.whitelist:}" )
+    public void setInternalHostsWhitelist(String internalHostsWhitelist) {
+        this.internalHostsWhitelist = internalHostsWhitelist;
     }
 
     @Value( "${dd.release.info.url}" )

@@ -78,34 +78,15 @@ public abstract class DDXMLConverterServiceImpl implements DDXMLConverterService
     @Override
     public DDXMLConverterService getConverter(File inFile, ConversionResultDto resultObject, String sheetParam) throws ConversionException {
         DDXMLConverterServiceImpl converter = null;
+        // If it is a zip file, then it is OpenDocument
         try {
-            converter = new Excel2XMLServiceImpl();
-            converter.initConverter(inFile);
-            LOGGER.debug("Excel 2003 or older document");
-        } catch (Exception e) {
-            LOGGER.debug("Excel 2003 or older document failed: " + e.getMessage());
-        }
-        if (!converter.isInitialized()) {
-            try {
-                converter = new Excel20072XMLServiceImpl();
+            if (OpenDocumentUtils.isSpreadsheetFile(new FileInputStream(inFile))) {
+                converter = new Ods2XmlServiceImpl();
                 converter.initConverter(inFile);
-                LOGGER.debug("Excel 2007 document");
-            } catch (Exception e) {
-                LOGGER.debug("Excel 2007 document failed: " + e.getMessage());
+                LOGGER.debug("OpenDocument spreadsheet");
             }
-        }
-
-        if (!converter.isInitialized()) {
-            // If it is a zip file, then it is OpenDocument
-            try {
-                if (OpenDocumentUtils.isSpreadsheetFile(new FileInputStream(inFile))) {
-                    converter = new Ods2XmlServiceImpl();
-                    converter.initConverter(inFile);
-                    LOGGER.debug("OpenDocument spreadsheet");
-                }
-            } catch (Exception e) {
-                LOGGER.debug("OpenDocument spreadsheet failed", e);
-            }
+        } catch (Exception e) {
+            LOGGER.debug("OpenDocument spreadsheet failed", e);
         }
         if (converter == null || !converter.isInitialized()) {
             LOGGER.error("Could not detect the format of source file. "
